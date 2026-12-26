@@ -19,7 +19,9 @@ BaseNode.run()'s inner loop to skip without sending output.
 
 Time-windowed degradation enables what-if WAN scenarios: inside a
 degrade window, hop latency and jitter are multiplied and loss_rate
-is overridden; outside, base values apply.
+is overridden; outside, base values apply. Latency above
+``base_latency_ms`` (default: ``hop_latency_ms``) is added to
+``tcp_handshake_ms``.
 
 YAML usage:
     Seg_10_0_1_0_24_hop3:
@@ -70,6 +72,7 @@ import random
 from simpy.core import Environment
 from nodes.core.base import BaseNode
 from nodes.angler.hour_windows import active_window
+from nodes.angler.round_trip import add_round_trip
 from typing import Dict, Any, List
 
 
@@ -94,6 +97,12 @@ class NetworkSegment(BaseNode):
         # latency_multiplier, loss_rate}, ...]. Empty = no windowing.
         self.degrade_windows: List[Dict] = configuration.get("degrade_windows") or []
         self.start_hour: int = int(configuration.get("start_hour", 0))
+
+        # Normal latency of the link. The sampled handshake time already
+        # includes it, so only the excess is added.
+        self.base_latency_ms: float = float(
+            configuration.get("base_latency_ms", self.hop_latency_ms)
+        )
 
         # Switch-specific: congestion from oversubscription
         self.capacity_bps: float = float(configuration.get("capacity_bps", 0))
@@ -219,6 +228,8 @@ class NetworkSegment(BaseNode):
                 congestion_ms = self._congestion_delay_ms(flow_bytes)
                 latency_ms += congestion_ms
                 self.total_delay_ms += latency_ms
+
+                add_round_trip(data_out, base_latency_ms - self.base_latency_ms)
 
                 # Tag message with segment traversal info
                 data_out["seg_latency_ms"] = round(latency_ms, 3)

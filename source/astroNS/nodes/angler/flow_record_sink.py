@@ -15,6 +15,7 @@ import os
 
 from simpy.core import Environment
 from nodes.core.base import BaseNode
+from nodes.angler.round_trip import is_tcp
 from typing import Dict, Any, List, Optional, Callable, IO
 
 
@@ -36,6 +37,7 @@ FLOW_COLUMNS = [
     "qos_class",
     "qos_delay_ms",
     "ttl",
+    "tcp_handshake_ms",
 ]
 
 
@@ -92,6 +94,11 @@ class FlowRecordSink(BaseNode):
                 flow_end = flow_start + duration
                 src_port = self.rng.randint(1024, 65535)
 
+                # Include QoS delay, same as ZeekConnLogSink
+                handshake_ms = 0.0
+                if is_tcp(data_in) and data_in.get("tcp_handshake_ms"):
+                    handshake_ms = data_in["tcp_handshake_ms"] + qos_delay_ms
+
                 row = {
                     "flow_start": f"{flow_start:.6f}",
                     "flow_end": f"{flow_end:.6f}",
@@ -109,6 +116,9 @@ class FlowRecordSink(BaseNode):
                     "qos_class": data_in.get("qos_class", "BE"),
                     "qos_delay_ms": data_in.get("qos_delay_ms", 0.0),
                     "ttl": data_in.get("ttl", ""),
+                    "tcp_handshake_ms": (
+                        round(handshake_ms, 3) if handshake_ms > 0 else ""
+                    ),
                 }
 
                 if self._writer:
